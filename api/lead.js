@@ -170,10 +170,12 @@ module.exports = async function handler(req, res) {
 
     // Email status is independent of successful CRM lead creation.
     let emailStatus = 'not_attempted';
+    let adminEmailStatus = 'not_attempted';
 
-    // 3. Send confirmation email after Zoho has saved the lead.
+    // 3. Send both emails after Zoho has saved the lead.
     if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
       emailStatus = 'missing_smtp_settings';
+      adminEmailStatus = 'missing_smtp_settings';
 
       console.error('Confirmation email skipped: required SMTP settings are missing.', {
         hostPresent: Boolean(SMTP_HOST),
@@ -182,6 +184,7 @@ module.exports = async function handler(req, res) {
       });
     } else {
       let transporter;
+      let adminNotification;
 
       try {
         const port = Number(SMTP_PORT || 465);
@@ -201,6 +204,49 @@ module.exports = async function handler(req, res) {
 
         await transporter.verify();
         console.log('SMTP verification succeeded.');
+
+        // Keep the two deliveries independent: either can succeed on its own.
+        adminNotification = (async () => {
+          try {
+            const adminResult = await transporter.sendMail({
+              from: { name: 'SprintWorks', address: SMTP_USER },
+              to: 'hello@sprintworks.in',
+              subject: 'New SprintWorks website lead',
+              text: [
+                'A new website enquiry has been saved to Zoho CRM.',
+                '',
+                `Name: ${name}`,
+                `Email: ${email}`,
+                `Phone: ${phone}`,
+                `Audience: ${persona}`,
+                `Interested in: ${interest}`,
+                `Stage: ${stage || 'Not specified'}`,
+                `Challenge / note: ${challenge || 'Not provided'}`,
+                `Returning from: ${returningFrom || 'Not specified'}`,
+                `Preferred contact: ${contactPreference || 'Not specified'}`,
+                'Consent to contact: Yes',
+                `Zoho lead ID: ${(item.details && item.details.id) || 'Not returned'}`,
+                `Received (UTC): ${new Date().toISOString()}`,
+                'Source: SprintWorks website'
+              ].join('\n')
+            });
+
+            if (adminResult.accepted && adminResult.accepted.length > 0) {
+              adminEmailStatus = 'accepted_by_smtp';
+              console.log('Admin lead notification accepted by SMTP.');
+            } else {
+              adminEmailStatus = 'recipient_rejected';
+              console.error('Admin lead notification recipient rejected.');
+            }
+          } catch (adminError) {
+            adminEmailStatus = 'smtp_error';
+            console.error('Admin lead notification failed.', {
+              code: adminError && adminError.code,
+              command: adminError && adminError.command,
+              responseCode: adminError && adminError.responseCode
+            });
+          }
+        })();
 
         const first = escapeHtml(firstName || lastName || name);
         const safePersona = escapeHtml(persona);
@@ -289,6 +335,7 @@ module.exports = async function handler(req, res) {
         }
       } catch (emailError) {
         emailStatus = 'smtp_error';
+        if (!adminNotification) adminEmailStatus = 'smtp_error';
 
         // Never log credentials, recipient addresses or message contents.
         console.error('Confirmation email failed.', {
@@ -298,14 +345,16 @@ module.exports = async function handler(req, res) {
           message: emailError && emailError.message
         });
       } finally {
+        if (adminNotification) await adminNotification;
         if (transporter) transporter.close();
       }
     }
 
-    // CRM success remains success even if the confirmation email fails.
+    // CRM success remains success even if either email fails.
     return res.status(200).json({
       ok: true,
-      emailStatus
+      emailStatus,
+      adminEmailStatus
     });
   } catch (error) {
     console.error('Lead handler error:', error && error.message);
