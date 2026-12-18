@@ -34,7 +34,7 @@
   dialog.querySelector('.sw-lead-close').addEventListener('click',close);
   dialog.addEventListener('cancel',e=>{if(pending){e.preventDefault();return;}clearCaptcha();generation++;});
   dialog.addEventListener('close',()=>{document.documentElement.style.overflow='';currentTrigger?.focus?.()});
-  dialog.addEventListener('click',e=>{if(e.target!==dialog||pending)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()});
+  dialog.addEventListener('click',e=>{if(e.target.closest('[data-lead-done]')){close();return}if(e.target!==dialog||pending)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()});
   let captchaLoad=null;
   function loadCaptcha(){
     if(window.turnstile)return Promise.resolve(window.turnstile);
@@ -85,7 +85,19 @@
           let result={};try{result=await response.json()}catch{}
           if(!response.ok||result.ok!==true){throw new Error(result.message||'We could not receive your request. Please try again or use email.')}
         }
-        clearCaptcha();body.innerHTML='<div class="sw-success" role="status" tabindex="-1"><h3>'+ (isPreview?'Preview completed — no email sent':'Thank you. Your request has been received.')+'</h3><p>'+ (isPreview?'Live submissions use SprintWorks’ existing lead collection system.':kind==='apply'?'Our team will review your profile and contact you with programme fit, batch, fee and enrolment details. No payment is due now.':kind==='brochure'?'Your complete programme brochure is ready.':'Our team will review your request and reply by email with the next step. No meeting or enrolment is confirmed yet.')+'</p>'+(kind==='brochure'?'<a class="sw-lead-download" href="'+esc(cfg.brochureURL)+'" download="ASAP_Fintech_Edition_Brochure.pdf">Download the complete brochure ↓</a>':'')+'</div><p class="sw-lead-footer">Questions? <a href="mailto:hello@sprintworks.in">hello@sprintworks.in</a></p>';
+        clearCaptcha();
+        const firstName=String(data.name||'').trim().split(/\s+/)[0].slice(0,40);
+        title.textContent=kind==='apply'?'ASAP programme fit':kind==='brochure'?'ASAP brochure':'SprintWorks enquiry';
+        const success=kind==='apply'
+          ? {description:'Your request has been received. We’re glad you’re exploring ASAP.',steps:[['Profile review','Our team will review your experience and learning goals.'],['Next steps by email','We’ll share programme fit, available batches, fees and enrolment details.']],note:'No payment is due now. Your seat is not yet confirmed.'}
+          : kind==='brochure'
+          ? {description:'Your request has been received. Your ASAP brochure is ready to download.',steps:[],note:'Explore the curriculum, practical projects and programme details at your own pace.'}
+          : {description:'Your request has been received. Thank you for reaching out to SprintWorks.',steps:[['Review your enquiry','We’ll look at your goals and the information you shared.'],['Next steps by email','Our team will contact you with the most relevant next step.']],note:'No meeting or enrolment is confirmed at this stage.'};
+        body.innerHTML='<div class="sw-success" role="status" tabindex="-1"><div class="sw-success-icon" aria-hidden="true">✓</div><h3>'+esc(isPreview?'Preview completed — no email sent':firstName?'Thanks, '+firstName+'!':'Thank you!')+'</h3><p class="sw-success-description">'+esc(isPreview?'This is a preview. No details were submitted.':success.description)+'</p>'+
+          (success.steps.length?'<div class="sw-success-next"><h4>What happens next?</h4><ol>'+success.steps.map(([heading,description])=>'<li><div><strong>'+esc(heading)+'</strong><p>'+esc(description)+'</p></div></li>').join('')+'</ol></div>':'')+
+          '<p class="sw-success-note">'+esc(success.note)+'</p>'+
+          (kind==='brochure'?'<a class="sw-lead-download" href="'+esc(cfg.brochureURL)+'" download="ASAP_Fintech_Edition_Brochure.pdf">Download the complete brochure <span aria-hidden="true">↓</span></a>':'')+
+          '<button type="button" class="sw-success-done'+(kind==='brochure'?' secondary':'')+'" data-lead-done>Back to website</button></div><p class="sw-lead-footer sw-success-footer">Need help? <a href="mailto:hello@sprintworks.in">hello@sprintworks.in</a></p>';
         body.querySelector('.sw-success').focus();
       }catch(err){
         showError(err.name==='TimeoutError'?'The request timed out and its status is unknown. Please contact SprintWorks before retrying to avoid a duplicate enquiry.':err.message||'We could not receive your request. Please try again.');
